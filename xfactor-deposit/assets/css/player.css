@@ -347,6 +347,13 @@ button { font-family: inherit; }
     transform: translateY(-1px);
     box-shadow: 0 10px 24px rgba(245, 180, 0, 0.45);
   }
+  .web-dep-ic {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+    display: block;
+    flex-shrink: 0;
+  }
   .web-dep-btn .web-arrow {
     font-size: 20px;
   }
@@ -358,35 +365,52 @@ button { font-family: inherit; }
   }
   .web-games-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    margin-bottom: 20px;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 22px;
   }
   .web-game-card {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 14px 16px;
-    border: 1px solid #d8dfef;
-    border-radius: 10px;
-    background: #f8faff;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
     text-decoration: none;
-    color: #0f2557;
-    transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+    transition: transform 0.16s ease;
   }
-  .web-game-card strong {
-    font-size: 15px;
+  .web-game-img {
+    width: 100%;
+    aspect-ratio: 126 / 104;
+    object-fit: cover;
+    border-radius: 12px;
+    display: block;
+    box-shadow: 0 4px 12px rgba(10, 42, 143, 0.22);
+    transition: box-shadow 0.16s ease;
+  }
+  .web-game-dl {
+    display: inline-block;
+    width: 100%;
+    text-align: center;
+    padding: 5px 4px;
+    border-radius: 999px;
+    background: #eef4ff;
+    color: #1d4ed8;
+    font-size: 11px;
     font-weight: 700;
-  }
-  .web-game-card span {
-    font-size: 12px;
-    font-weight: 600;
-    color: #2563eb;
+    transition: background 0.16s ease, color 0.16s ease;
   }
   .web-game-card:hover {
-    border-color: #2563eb;
-    background: #eef4ff;
-    transform: translateY(-1px);
+    transform: translateY(-2px);
+  }
+  .web-game-card:hover .web-game-img {
+    box-shadow: 0 0 0 2px #f5b400, 0 8px 18px rgba(245, 180, 0, 0.35);
+  }
+  .web-game-card:hover .web-game-dl {
+    background: linear-gradient(180deg, #ffdf64 0%, #f5b400 100%);
+    color: #0b2259;
   }
 
   #s2.active,
