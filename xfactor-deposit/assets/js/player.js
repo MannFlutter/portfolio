@@ -238,7 +238,8 @@
     $('spvid').hidden = dep.network !== 'speed';
     if (isCash) return;
     var address = dep.network === 'chain' ? dep.onchainAddress : dep.lightningInvoice;
-    $('qrhost').innerHTML = makeQrSvg(address || dep.id);
+    var qrContent = (dep.network === 'chain' ? 'bitcoin:' : dep.network === 'speed' ? 'speed:' : 'lightning:') + (address || dep.id);
+    $('qrhost').innerHTML = makeQrSvg(qrContent);
     $('addrlabel').textContent = shorten(address);
   }
   function renderResult(dep) {

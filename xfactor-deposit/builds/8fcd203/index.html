@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a3bd1">
+<title>XFactor Games – Deposit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./assets/css/player.css">
+<script src="./config.js"></script>
+</head>
+<body>
+<div class="phone">
+
+<div class="screen active" id="s1">
+  <div class="welcome">
+    <img src="./assets/images/welcome.jpg" alt="Welcome to XFactor Games. Play More. Win Big. Discover our top gaming platforms with exciting games and endless fun. Featured games: Fire Kirin, Juwa, Golden Dragon, and Juwa 2.0.">
+    <button class="dep-hit" id="deposit-now" type="button">Deposit Now</button>
+    <div class="game-grid" aria-label="Download games">
+      <a class="game-hit" href="http://start.firekirin.xyz:8580/" target="_blank" rel="noopener noreferrer" aria-label="Download Fire Kirin">
+        <span class="game-dl">Download Now</span>
+      </a>
+      <a class="game-hit" href="https://dl.juwa777.com/" target="_blank" rel="noopener noreferrer" aria-label="Download Juwa">
+        <span class="game-dl">Download Now</span>
+      </a>
+      <a class="game-hit" href="http://playgd.mobi/" target="_blank" rel="noopener noreferrer" aria-label="Download Golden Dragon">
+        <span class="game-dl">Download Now</span>
+      </a>
+      <a class="game-hit" href="https://m.juwa2.com" target="_blank" rel="noopener noreferrer" aria-label="Download Juwa 2.0">
+        <span class="game-dl">Download Now</span>
+      </a>
+    </div>
+  </div>
+</div>
+
+<div class="screen" id="s2">
+  <img class="hero-img" src="./assets/images/xfactor_assets_4x/01_full_top_banner_4x.png" alt="XFactor Games — Deposit Lightning and Onchain Bitcoin by using CashApp, Speed Wallet, Strike and Coinbase.">
+  <div class="body s2-body">
+    <label class="lbl" for="uname">Game Username</label>
+    <input class="txt" id="uname" placeholder="Type here" maxlength="30" autocomplete="username">
+    <div class="err" id="uerr"></div>
+    <button class="btn" id="sub" type="button" disabled>Submit &amp; Get QR &nbsp;›</button>
+  </div>
+  <div class="foot">
+    <span class="foot-lock"><img class="lock-ic" src="./assets/images/xfactor_assets_4x/15_footer_lock_icon_4x.png" alt="">Secured by <a class="js-speed" href="https://www.speed.app/" target="_blank" rel="noopener"><b>Speed</b></a></span>
+    <span><a class="js-terms" href="https://example.com/terms" target="_blank" rel="noopener">Terms</a> · <a class="js-privacy" href="https://example.com/privacy" target="_blank" rel="noopener">Privacy</a></span>
+  </div>
+</div>
+
+<div class="screen" id="s3">
+  <img class="hero-img" src="./assets/images/hero-payment.jpg" alt="XFactor Games — Any Amount. Please prefer Lightning unless you have Run out for the Limit. Lightning Has No fees and Works instant.">
+  <div class="body">
+    <div class="topbar"><span>Session expires in</span><span class="timer" id="timer">10:00</span></div>
+    <div class="uname"><span>Username: <b id="pu"></b></span><button type="button" id="edit-user">✎ Edit</button></div>
+    <div class="editbox" id="editbox" hidden>
+      <input class="txt" id="newu" maxlength="30" aria-label="New username">
+      <button class="btn gray full" id="save-user" type="button">Save</button>
+    </div>
+    <div class="sec">Deposit currency</div>
+    <div class="row"><div class="opt sel one"><img class="ic-img round" src="./assets/images/xfactor_screen_assets_4x/bitcoin_icon_deposit_4x.png" alt="">BTC</div></div>
+    <div class="sec">Select network</div>
+    <div class="row" id="networks">
+      <button class="opt sel" type="button" data-n="ln"><img class="ic-img round" src="./assets/images/xfactor_screen_assets_4x/lightning_icon_4x.png" alt="">Lightning</button>
+      <button class="opt" type="button" data-n="chain"><img class="ic-img round" src="./assets/images/xfactor_screen_assets_4x/bitcoin_icon_onchain_4x.png" alt="">On-Chain</button>
+      <button class="opt" type="button" data-n="cash"><img class="ic-img sq" src="./assets/images/xfactor_screen_assets_4x/cashapp_icon_4x.png" alt="">CashApp</button>
+      <button class="opt" type="button" data-n="speed"><img class="ic-img round" src="./assets/images/xfactor_screen_assets_4x/speed_wallet_icon_4x.png" alt="">Speed Wallet</button>
+    </div>
+    <div class="card" id="v-qr">
+      <div class="qr"><div id="qrhost"></div><div class="mid" id="qrmid"><img class="mid-full" src="./assets/images/xfactor_screen_assets_4x/qr_center_xfactor_logo_4x.png" alt="XFactor Games"></div></div>
+      <button class="addr" id="addrtxt" type="button"><span id="addrlabel"></span><img class="act-ic" src="./assets/images/xfactor_screen_assets_4x/copy_address_icon_4x.png" alt="Copy"></button>
+      <div class="btns">
+        <button type="button" id="copy-address"><img class="act-ic" src="./assets/images/xfactor_screen_assets_4x/copy_address_icon_4x.png" alt="">Copy Address</button>
+        <button type="button" id="open-wallet"><img class="act-ic" src="./assets/images/xfactor_screen_assets_4x/open_wallet_icon_4x.png" alt="">Open Wallet</button>
+      </div>
+      <div class="speed-video" id="spvid" hidden>
+        <div class="video" id="speed-video" data-src="./assets/videos/speed-wallet-demo.mp4">
+          <div class="play">▶</div><small>Speed Wallet demo · 0:36</small>
+        </div>
+      </div>
+    </div>
+    <div class="card plain" id="v-cash" hidden>
+      <p class="cash-note">Cash App has turned off the "Open Wallet" button. Follow these 3 steps instead:</p>
+      <div class="video" id="cash-video" data-src="./assets/videos/cashapp-demo.mp4">
+        <div class="play">▶</div><small>0:00 / 0:36</small>
+      </div>
+      <div class="step"><div class="num">1</div><div class="grow"><h4>Copy the address</h4>
+        <button class="big" id="copy-ln" type="button">📋 Copy Lightning <span class="rec">Recommended</span></button>
+        <button class="big sec2" id="copy-chain" type="button">📋 Copy On-Chain</button>
+        <p class="hint">If Cash App shows an error with Lightning, come back and tap Copy On-Chain.</p>
+      </div></div>
+      <div class="step"><div class="num">2</div><div class="grow"><h4>Open Cash App</h4>
+        <button class="cashgo" id="open-cash" type="button">$ Open Cash App</button>
+      </div></div>
+      <div class="step"><div class="num">3</div><div class="grow"><h4>Paste it in Cash App</h4>
+        <ul class="sub">
+          <li>1 · ₿ Tap Bitcoin</li>
+          <li>2 · ▣ Tap Scan (top right corner)</li>
+          <li>3 · 📄 Tap "Paste Address"</li>
+        </ul>
+      </div></div>
+    </div>
+    <div class="safe"><img class="safe-ic" src="./assets/images/xfactor_screen_assets_4x/transfer_protection_shield_4x.png" alt="">Your transfer is protected and compliant</div>
+    <div class="support">Need help? <a class="js-support" href="https://www.facebook.com/" target="_blank" rel="noopener">Send us a Facebook message.</a></div>
+  </div>
+  <div class="demo" id="demo" hidden>🧪 DEV ONLY – simulate a payment:
+    <div>
+      <button class="paid" id="sim-paid" type="button">Payment received</button>
+      <button class="failed" id="sim-failed" type="button">Payment failed</button>
+    </div>
+  </div>
+  <div class="foot">
+    <span class="foot-lock"><img class="lock-ic" src="./assets/images/xfactor_screen_assets_4x/secured_lock_icon_4x.png" alt="">Secured by <a class="js-speed" href="https://www.speed.app/" target="_blank" rel="noopener"><b>Speed</b></a></span>
+    <span><a class="js-terms" href="https://example.com/terms" target="_blank" rel="noopener">Terms</a> · <a class="js-privacy" href="https://example.com/privacy" target="_blank" rel="noopener">Privacy</a></span>
+  </div>
+</div>
+
+<div class="screen" id="s4"><div class="result">
+  <div class="big-ic ok">✓</div>
+  <h2>Payment received</h2>
+  <p>Your game credits will be added shortly.</p>
+  <div class="kv" id="kv4"></div>
+  <button class="btn full" id="home" type="button">Back to home</button>
+  <div class="support">Need help? <a class="js-support" href="https://www.facebook.com/" target="_blank" rel="noopener">Send us a Facebook message.</a></div>
+</div></div>
+
+<div class="screen" id="s5"><div class="result">
+  <div class="big-ic bad">✕</div>
+  <h2>Payment failed</h2>
+  <p>We couldn't confirm your payment. If funds left your wallet, contact support with your username.</p>
+  <div class="kv" id="kv5"></div>
+  <button class="btn full" id="retry" type="button">Try again</button>
+  <div class="support">Need help? <a class="js-support" href="https://www.facebook.com/" target="_blank" rel="noopener">Send us a Facebook message.</a></div>
+</div></div>
+
+<div class="screen" id="s6"><div class="result">
+  <div class="big-ic wait">⏱</div>
+  <h2>Session expired</h2>
+  <p>This payment session has expired. If you already sent BTC, contact support with your username.</p>
+  <div class="kv" id="kv6"></div>
+  <button class="btn full" id="restart" type="button">Start new deposit</button>
+  <div class="support">Need help? <a class="js-support" href="https://www.facebook.com/" target="_blank" rel="noopener">Send us a Facebook message.</a></div>
+</div></div>
+
+</div>
+<div class="toast" id="toast"></div>
+<script src="./assets/js/player.js"></script>
+</body>
+</html>
