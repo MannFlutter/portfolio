@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111827">
+<title>XFactor Admin – Deposits</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/admin.css">
+<script src="../config.js"></script>
+</head>
+<body>
+
+<div id="vLogin">
+  <div class="login">
+    <h1>Admin Login</h1>
+    <p>XFactor Games · Deposits</p>
+    <form id="login-form">
+      <label for="em">Email</label>
+      <input id="em" type="email" autocomplete="username" required>
+      <label for="pw">Password</label>
+      <input id="pw" type="password" autocomplete="current-password" required>
+      <div class="err" id="err"></div>
+      <button class="btn full" type="submit">Login</button>
+    </form>
+  </div>
+</div>
+
+<div id="vList" class="hide">
+  <div class="top"><b>XFactor Admin</b><button type="button" id="logout">Logout</button></div>
+  <div class="wrap">
+    <div class="stats" id="stats"></div>
+    <div class="panel">
+      <div class="bar">
+        <input id="fq" placeholder="Search username…" aria-label="Search username">
+        <select id="fst" aria-label="Filter by status">
+          <option value="">All status</option>
+          <option value="paid">paid</option>
+          <option value="pending">pending</option>
+          <option value="expired">expired</option>
+          <option value="failed">failed</option>
+        </select>
+        <select id="fnw" aria-label="Filter by payment option">
+          <option value="">All networks</option>
+          <option value="ln">Lightning</option>
+          <option value="chain">On-Chain</option>
+          <option value="cash">CashApp</option>
+          <option value="speed">Speed Wallet</option>
+        </select>
+        <span class="sp"></span>
+        <button class="btn gray" id="export" type="button">⬇ Export CSV</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Username</th><th>Network</th><th>Amount (BTC)</th><th>Status</th><th>Credited</th><th>Reference</th></tr>
+        </thead>
+        <tbody id="tb"></tbody>
+      </table>
+      <div class="pager">
+        <button type="button" id="prev">‹ Prev</button>
+        <span id="pginfo"></span>
+        <button type="button" id="next">Next ›</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="vDetail" class="hide">
+  <div class="top"><b>XFactor Admin</b><button type="button" id="logout-2">Logout</button></div>
+  <div class="wrap">
+    <button class="back" id="back" type="button">‹ Back to deposits</button>
+    <div class="grid">
+      <div class="panel">
+        <h3>Deposit</h3>
+        <div class="kv" id="kv"></div>
+        <div class="credit" id="credit"></div>
+      </div>
+      <div class="panel"><h3>Webhook timeline</h3><div class="tl" id="tl"></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="../assets/js/admin.js"></script>
+</body>
+</html>
