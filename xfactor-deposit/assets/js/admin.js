@@ -1,6 +1,14 @@
 (function () {
-  // Empty when the API is served from the same origin. Set window.XF_API_BASE in config.js to use another host.
-  var API_BASE = window.XF_API_BASE || '';
+  var STORE_KEY = 'xf_deposits_v1';
+  var AUTH_KEY = 'xf_admin_session_v1';
+  var PAGE_SIZE = 8;
+  var NETWORK_LABELS = {
+    ln: 'Lightning',
+    chain: 'On-Chain',
+    cash: 'CashApp',
+    speed: 'Speed Wallet',
+  };
+
   var page = 1;
   var pages = 1;
   var current = null;
@@ -25,35 +33,6 @@
     });
     window.scrollTo(0, 0);
   }
-  function messageOf(data) {
-    if (!data) return 'Request failed';
-    return Array.isArray(data.message) ? data.message.join(' ') : (data.message || 'Request failed');
-  }
-  function api(path, options) {
-    options = options || {};
-    return fetch(API_BASE + path, {
-      method: options.method || 'GET',
-      credentials: 'same-origin',
-      headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
-      body: options.body ? JSON.stringify(options.body) : undefined,
-    }).then(function (res) {
-      return res.text().then(function (text) {
-        var data = text ? JSON.parse(text) : null;
-        if (res.status === 401 && path.indexOf('/api/admin/login') !== 0) {
-          show('vLogin');
-          var err = new Error('Authentication required');
-          err.status = 401;
-          throw err;
-        }
-        if (!res.ok) {
-          var err2 = new Error(messageOf(data));
-          err2.status = res.status;
-          throw err2;
-        }
-        return data;
-      });
-    });
-  }
   function fmt(iso) {
     if (!iso) return '—';
     return new Date(iso).toLocaleString('en-IN', {
@@ -64,42 +43,131 @@
     if (!value) return '—';
     return String(value).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
   }
-  function query(extra) {
-    var params = new URLSearchParams();
-    if ($('fq').value.trim()) params.set('q', $('fq').value.trim());
-    if ($('fst').value) params.set('status', $('fst').value);
-    if ($('fnw').value) params.set('network', $('fnw').value);
-    params.set('page', String(page));
-    params.set('limit', '8');
-    if (extra) Object.keys(extra).forEach(function (key) { params.set(key, extra[key]); });
-    return params.toString();
+  function isAuthed() {
+    try { return !!sessionStorage.getItem(AUTH_KEY); } catch (_e) { return false; }
+  }
+  function setAuthed(email) {
+    try {
+      if (email) sessionStorage.setItem(AUTH_KEY, email);
+      else sessionStorage.removeItem(AUTH_KEY);
+    } catch (_e) { /* ignore */ }
+  }
+  function loadAll() {
+    try {
+      var raw = localStorage.getItem(STORE_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_e) { /* ignore */ }
+    var now = Date.now();
+    var t1 = new Date(now - 3600 * 1000).toISOString();
+    var t2 = new Date(now - 1800 * 1000).toISOString();
+    var sample = [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        username: 'lucky7',
+        network: 'ln',
+        networkLabel: 'Lightning',
+        currency: 'BTC',
+        status: 'paid',
+        amountBtc: '0.00200000',
+        speedReference: 'spd_demo000001',
+        expiresAt: new Date(now - 3000 * 1000).toISOString(),
+        paidAt: t1,
+        credited: true,
+        creditedAt: t1,
+        createdAt: t1,
+        updatedAt: t1,
+        events: [
+          { id: 'e1', type: 'checkout.created', createdAt: t1, payload: { network: 'ln' } },
+          { id: 'e2', type: 'payment.confirmed', createdAt: t1, payload: { amountBtc: '0.00200000' } },
+          { id: 'e3', type: 'deposit.credited', createdAt: t1, payload: {} },
+        ],
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222222',
+        username: 'player_01',
+        network: 'cash',
+        networkLabel: 'CashApp',
+        currency: 'BTC',
+        status: 'paid',
+        amountBtc: '0.00100000',
+        speedReference: 'spd_demo000002',
+        expiresAt: new Date(now - 1200 * 1000).toISOString(),
+        paidAt: t2,
+        credited: false,
+        creditedAt: null,
+        createdAt: t2,
+        updatedAt: t2,
+        events: [
+          { id: 'e4', type: 'checkout.created', createdAt: t2, payload: { network: 'cash' } },
+          { id: 'e5', type: 'payment.confirmed', createdAt: t2, payload: { amountBtc: '0.00100000' } },
+        ],
+      },
+    ];
+    saveAll(sample);
+    return sample;
+  }
+  function saveAll(list) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(list)); } catch (_e) { /* ignore */ }
+  }
+  function labelOf(row) {
+    return row.networkLabel || NETWORK_LABELS[row.network] || row.network;
+  }
+  function sumBtc(list) {
+    var sats = 0;
+    list.forEach(function (row) {
+      if (row.status === 'paid' && row.amountBtc) {
+        var parts = String(row.amountBtc).split('.');
+        var whole = parseInt(parts[0] || '0', 10) || 0;
+        var frac = parseInt((parts[1] || '').padEnd(8, '0').slice(0, 8), 10) || 0;
+        sats += whole * 1e8 + frac;
+      }
+    });
+    var wholeOut = Math.floor(sats / 1e8);
+    var fracOut = String(sats % 1e8).padStart(8, '0');
+    return wholeOut + '.' + fracOut;
+  }
+  function filtered(all) {
+    var q = $('fq').value.trim().toLowerCase();
+    var st = $('fst').value;
+    var nw = $('fnw').value;
+    return all
+      .filter(function (row) {
+        if (q && String(row.username || '').toLowerCase().indexOf(q) === -1) return false;
+        if (st && row.status !== st) return false;
+        if (nw && row.network !== nw) return false;
+        return true;
+      })
+      .sort(function (a, b) { return Date.parse(b.createdAt) - Date.parse(a.createdAt); });
   }
   function renderList() {
-    return Promise.all([
-      api('/api/admin/deposits/stats'),
-      api('/api/admin/deposits?' + query()),
-    ]).then(function (results) {
-      var stats = results[0];
-      var list = results[1];
-      pages = list.pages;
-      if (page > pages) { page = pages; return renderList(); }
-      $('stats').innerHTML =
-        '<div class="stat"><small>Total deposits</small><div>' + esc(stats.totalDeposits) + '</div></div>' +
-        '<div class="stat"><small>Paid</small><div>' + esc(stats.paid) + '</div></div>' +
-        '<div class="stat"><small>Pending</small><div>' + esc(stats.pending) + '</div></div>' +
-        '<div class="stat"><small>Total received (BTC)</small><div>' + esc(amount(stats.totalBtcReceived)) + '</div></div>';
-      $('tb').innerHTML = list.items.length ? list.items.map(function (row) {
-        return '<tr class="row" data-id="' + esc(row.id) + '"><td>' + esc(fmt(row.createdAt)) + '</td><td><b>' +
-          esc(row.username) + '</b></td><td>' + esc(row.networkLabel) + '</td><td>' + esc(amount(row.amountBtc)) +
-          '</td><td><span class="badge b-' + esc(row.status) + '">' + esc(row.status) + '</span></td><td>' +
-          (row.credited ? '✔' : '—') + '</td><td>' + esc(row.speedReference || '—') + '</td></tr>';
-      }).join('') : '<tr><td class="empty" colspan="7">No deposits found.</td></tr>';
-      $('pginfo').textContent = 'Page ' + list.page + ' of ' + list.pages + ' · ' + list.total + ' results';
-      $('prev').disabled = list.page <= 1;
-      $('next').disabled = list.page >= list.pages;
-    }).catch(function (err) {
-      if (err.status !== 401) toast(err.message);
-    });
+    var all = loadAll();
+    var paid = all.filter(function (r) { return r.status === 'paid'; }).length;
+    var pending = all.filter(function (r) { return r.status === 'pending'; }).length;
+    var totalBtc = sumBtc(all);
+    var rows = filtered(all);
+    pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+    if (page > pages) page = pages;
+    var slice = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+    $('stats').innerHTML =
+      '<div class="stat"><small>Total deposits</small><div>' + esc(all.length) + '</div></div>' +
+      '<div class="stat"><small>Paid</small><div>' + esc(paid) + '</div></div>' +
+      '<div class="stat"><small>Pending</small><div>' + esc(pending) + '</div></div>' +
+      '<div class="stat"><small>Total received (BTC)</small><div>' + esc(amount(totalBtc)) + '</div></div>';
+
+    $('tb').innerHTML = slice.length ? slice.map(function (row) {
+      return '<tr class="row" data-id="' + esc(row.id) + '"><td>' + esc(fmt(row.createdAt)) + '</td><td><b>' +
+        esc(row.username) + '</b></td><td>' + esc(labelOf(row)) + '</td><td>' + esc(amount(row.amountBtc)) +
+        '</td><td><span class="badge b-' + esc(row.status) + '">' + esc(row.status) + '</span></td><td>' +
+        (row.credited ? '✔' : '—') + '</td><td>' + esc(row.speedReference || '—') + '</td></tr>';
+    }).join('') : '<tr><td class="empty" colspan="7">No deposits found.</td></tr>';
+
+    $('pginfo').textContent = 'Page ' + page + ' of ' + pages + ' · ' + rows.length + ' results';
+    $('prev').disabled = page <= 1;
+    $('next').disabled = page >= pages;
   }
   function draw(deposit) {
     current = deposit;
@@ -108,7 +176,7 @@
       ['Username', deposit.username],
       ['Status', deposit.status],
       ['Currency', 'BTC'],
-      ['Network', deposit.networkLabel],
+      ['Network', labelOf(deposit)],
       ['Amount', deposit.amountBtc ? amount(deposit.amountBtc) + ' BTC' : '—'],
       ['Speed reference', deposit.speedReference || '—'],
       ['Created', fmt(deposit.createdAt)],
@@ -118,56 +186,82 @@
     if (deposit.creditedAt) rows.push(['Credited at', fmt(deposit.creditedAt)]);
     $('kv').innerHTML = rows.map(function (row) {
       if (row[0] === 'Status') {
-        return '<div><span>Status</span><span><span class="badge b-' + esc(deposit.status) + '">' + esc(deposit.status) + '</span></span></div>';
+        return '<div><span>Status</span><span class="badge b-' + esc(row[1]) + '">' + esc(row[1]) + '</span></div>';
       }
       return '<div><span>' + esc(row[0]) + '</span><span>' + esc(row[1]) + '</span></div>';
     }).join('');
-    $('tl').innerHTML = (deposit.events || []).map(function (event) {
-      var ignored = event.payload && event.payload.ignored ? ' (ignored)' : '';
-      return '<div><b>' + esc(event.type + ignored) + '</b><small>' + esc(fmt(event.createdAt)) + '</small></div>';
-    }).join('') || '<div><b>No events yet</b></div>';
+
+    var events = Array.isArray(deposit.events) ? deposit.events : [];
+    $('tl').innerHTML = events.length ? events.map(function (ev) {
+      var note = ev.payload && ev.payload.ignored ? ' (ignored)' : '';
+      return '<div class="ev"><b>' + esc(ev.type + note) + '</b><br><small>' + esc(fmt(ev.createdAt)) + '</small></div>';
+    }).join('') : '<p class="empty">No events recorded.</p>';
+
+    var box = $('credit');
+    box.innerHTML = '';
     if (deposit.status === 'paid') {
-      $('credit').innerHTML = '<p>Credits are added by your team. This only records that the deposit was credited.</p>' +
-        '<button class="btn ' + (deposit.credited ? 'gray' : 'green') + '" id="credit-btn" type="button">' +
-        (deposit.credited ? 'Mark as not credited' : 'Mark as credited') + '</button>';
-      $('credit-btn').addEventListener('click', function () {
-        api('/api/admin/deposits/' + deposit.id + '/credited', {
-          method: 'PATCH',
-          body: { credited: !deposit.credited },
-        }).then(function (next) { draw(next); toast(next.credited ? 'Marked credited' : 'Credit mark removed'); })
-          .catch(function (err) { toast(err.message); });
+      var hint = document.createElement('p');
+      hint.textContent = 'Credits are added by your team. This only records that the deposit was credited.';
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = deposit.credited ? 'btn gray' : 'btn';
+      btn.textContent = deposit.credited ? 'Mark as not credited' : 'Mark as credited';
+      btn.addEventListener('click', function () {
+        var all = loadAll();
+        var item = all.find(function (d) { return d.id === deposit.id; });
+        if (!item) return;
+        var next = !item.credited;
+        var now = new Date().toISOString();
+        item.credited = next;
+        item.creditedAt = next ? now : null;
+        item.updatedAt = now;
+        item.events = Array.isArray(item.events) ? item.events : [];
+        item.events.push({ id: String(Date.now()), type: next ? 'deposit.credited' : 'deposit.credit_cleared', createdAt: now, payload: {} });
+        saveAll(all);
+        draw(item);
+        toast(item.credited ? 'Marked credited' : 'Cleared');
       });
-    } else {
-      $('credit').innerHTML = '';
+      box.appendChild(hint);
+      box.appendChild(btn);
     }
   }
   function openDetail(id) {
-    api('/api/admin/deposits/' + id).then(function (deposit) {
-      draw(deposit);
-      show('vDetail');
-    }).catch(function (err) { if (err.status !== 401) toast(err.message); });
+    var deposit = loadAll().find(function (d) { return d.id === id; });
+    if (!deposit) { toast('Deposit not found'); return; }
+    draw(deposit);
+    show('vDetail');
+  }
+  function csvCell(value) {
+    var text = value == null ? '' : String(value);
+    if (/^[=+\-@]/.test(text)) text = "'" + text;
+    if (/[",\r\n]/.test(text)) text = '"' + text.replace(/"/g, '""') + '"';
+    return text;
   }
   function logout() {
-    api('/api/admin/logout', { method: 'POST' }).catch(function () {}).finally(function () { show('vLogin'); });
+    setAuthed('');
+    show('vLogin');
   }
 
   $('login-form').addEventListener('submit', function (event) {
     event.preventDefault();
     $('err').textContent = '';
-    api('/api/admin/login', { method: 'POST', body: { email: $('em').value.trim(), password: $('pw').value } })
-      .then(function () {
-        $('pw').value = '';
-        page = 1;
-        show('vList');
-        return renderList();
-      })
-      .catch(function (err) { $('err').textContent = err.message || 'Invalid email or password'; });
+    var email = $('em').value.trim();
+    var password = $('pw').value;
+    if (!email || !email.includes('@') || password.length < 4) {
+      $('err').textContent = 'Enter a valid email and password';
+      return;
+    }
+    setAuthed(email);
+    $('pw').value = '';
+    page = 1;
+    show('vList');
+    renderList();
   });
   $('logout').addEventListener('click', logout);
   $('logout-2').addEventListener('click', logout);
   $('fq').addEventListener('input', function () {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(function () { page = 1; renderList(); }, 200);
+    searchTimer = setTimeout(function () { page = 1; renderList(); }, 150);
   });
   $('fst').addEventListener('change', function () { page = 1; renderList(); });
   $('fnw').addEventListener('change', function () { page = 1; renderList(); });
@@ -179,23 +273,26 @@
   });
   $('back').addEventListener('click', function () { show('vList'); renderList(); });
   $('export').addEventListener('click', function () {
-    var params = query();
-    params = params.replace(/page=\d+&?/, '').replace(/limit=\d+&?/, '').replace(/&$/, '').replace(/^&/, '');
-    fetch(API_BASE + '/api/admin/deposits/export' + (params ? '?' + params : ''), { credentials: 'same-origin' })
-      .then(function (res) {
-        if (res.status === 401) { show('vLogin'); throw new Error('Authentication required'); }
-        if (!res.ok) return res.json().then(function (body) { throw new Error(messageOf(body)); });
-        return res.blob();
-      })
-      .then(function (blob) {
-        var link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = 'deposits.csv';
-        link.click();
-        URL.revokeObjectURL(link.href);
-      })
-      .catch(function (err) { toast(err.message); });
+    var rows = filtered(loadAll());
+    var header = ['id', 'username', 'network', 'status', 'amount_btc', 'speed_reference', 'created', 'paid', 'credited'];
+    var lines = [header.join(',')].concat(rows.map(function (r) {
+      return [
+        r.id, r.username, labelOf(r), r.status, r.amountBtc || '',
+        r.speedReference || '', r.createdAt || '', r.paidAt || '', r.credited ? 'true' : 'false',
+      ].map(csvCell).join(',');
+    }));
+    var blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'deposits.csv';
+    link.click();
+    URL.revokeObjectURL(link.href);
   });
 
-  api('/api/admin/me').then(function () { show('vList'); return renderList(); }).catch(function () { show('vLogin'); });
+  if (isAuthed()) {
+    show('vList');
+    renderList();
+  } else {
+    show('vLogin');
+  }
 })();

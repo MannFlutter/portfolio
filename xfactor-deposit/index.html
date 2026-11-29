@@ -36,26 +36,21 @@
 </div>
 
 <div class="screen" id="s2">
-  <div class="hero">
-    <div class="brand"><div class="logo">X</div>XFactor Games</div>
-    <div class="note note-lead"><span class="gold">Deposit Lightning</span> and <span class="cyan">Onchain Bitcoin</span><br>by using <span class="gold-soft">CashApp, Speed Wallet, Strike</span> and <span class="gold-soft">Coinbase.</span></div>
-    <div class="banner">🎰 ₿</div>
-    <div class="chips"><div class="chip">$ Cash App</div><div class="chip">⚡ Speed</div><div class="chip">⚡ Strike</div><div class="chip">C Coinbase</div></div>
-  </div>
-  <div class="body">
+  <img class="hero-img" src="./assets/images/hero-username.jpg" alt="XFactor Games — Deposit Lightning and Onchain Bitcoin by using CashApp, Speed Wallet, Strike and Coinbase.">
+  <div class="body s2-body">
     <label class="lbl" for="uname">Game Username</label>
     <input class="txt" id="uname" placeholder="Type here" maxlength="30" autocomplete="username">
     <div class="err" id="uerr"></div>
     <button class="btn" id="sub" type="button" disabled>Submit &amp; Get QR &nbsp;›</button>
   </div>
+  <div class="foot">
+    <span>🔒 Secured by <a class="js-speed" href="https://www.speed.app/" target="_blank" rel="noopener"><b>Speed</b></a></span>
+    <span><a class="js-terms" href="https://example.com/terms" target="_blank" rel="noopener">Terms</a> · <a class="js-privacy" href="https://example.com/privacy" target="_blank" rel="noopener">Privacy</a></span>
+  </div>
 </div>
 
 <div class="screen" id="s3">
-  <div class="hero">
-    <div class="brand"><div class="logo">X</div>XFactor Games</div>
-    <h2>Any Amount</h2>
-    <div class="note">Please prefer <u>Lightning</u> unless you have run out for the limit.<b>— Lightning has no fees and works instant —</b></div>
-  </div>
+  <img class="hero-img" src="./assets/images/hero-payment.jpg" alt="XFactor Games — Any Amount. Please prefer Lightning unless you have Run out for the Limit. Lightning Has No fees and Works instant.">
   <div class="body">
     <div class="topbar"><span>Session expires in</span><span class="timer" id="timer">10:00</span></div>
     <div class="uname"><span>Username: <b id="pu"></b></span><button type="button" id="edit-user">✎ Edit</button></div>
@@ -73,7 +68,7 @@
       <button class="opt" type="button" data-n="speed"><span class="ic speed">⚡</span>Speed Wallet</button>
     </div>
     <div class="card" id="v-qr">
-      <div class="qr"><div id="qrhost"></div><div class="mid" id="qrmid">X</div></div>
+      <div class="qr"><div id="qrhost"></div><div class="mid" id="qrmid"><b>X</b><span>XFactor<br>Games</span></div></div>
       <button class="addr" id="addrtxt" type="button"><span id="addrlabel"></span><span>⧉</span></button>
       <div class="btns">
         <button type="button" id="copy-address">📋 Copy Address</button>
