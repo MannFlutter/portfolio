@@ -13,7 +13,7 @@
       encodeURIComponent(SPEED_WEB_URL) + ';end;'
     : (appleMobile ? SPEED_APP_LINK : SPEED_WEB_URL);
   var USERNAME = /^[A-Za-z0-9_]{3,30}$/;
-  var state = { config: null, deposit: null, clockOffset: 0, es: null, tick: null, poll: null, expiryFetch: false };
+  var state = { config: null, deposit: null, clockOffset: 0, tick: null, poll: null, pollVersion: 0, checking: false };
   var screens = ['s1', 's2', 's3', 's4', 's5', 's6'];
 
   function $(id) { return document.getElementById(id); }
@@ -39,26 +39,7 @@
     window.scrollTo(0, 0);
   }
   function api(path, options) {
-    options = options || {};
-    if (window.XF_DEMO_API) return window.XF_DEMO_API(path, options);
-    return fetch(API_BASE + path, {
-      method: options.method || 'GET',
-      credentials: 'same-origin',
-      headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
-      body: options.body ? JSON.stringify(options.body) : undefined,
-    }).then(function (res) {
-      return res.text().then(function (text) {
-        var data = text ? JSON.parse(text) : null;
-        if (!res.ok) {
-          var message = data && data.message;
-          if (Array.isArray(message)) message = message.join(' ');
-          var err = new Error(message || 'Request failed');
-          err.status = res.status;
-          throw err;
-        }
-        return data;
-      });
-    });
+    return window.XF_DEMO_API(path, options || {});
   }
   function noteServerTime(iso) {
     if (!iso) return;
@@ -67,23 +48,34 @@
   function serverNow() { return Date.now() + (state.clockOffset || 0); }
   function remember(id) {
     sessionStorage.setItem('xf_deposit_id', id);
+    try { localStorage.setItem('xf_last_checkout', id); } catch (_) { /* storage may be disabled */ }
     history.replaceState(null, '', '#d=' + id);
   }
   function forget() {
+    var id = idFromLocation();
     sessionStorage.removeItem('xf_deposit_id');
+    try {
+      if (localStorage.getItem('xf_last_checkout') === id) localStorage.removeItem('xf_last_checkout');
+    } catch (_) { /* storage may be disabled */ }
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   }
   function idFromLocation() {
     var match = location.hash.match(/d=([0-9a-fA-F-]{36})/);
-    return match ? match[1] : sessionStorage.getItem('xf_deposit_id');
+    if (match) return match[1];
+    var current = sessionStorage.getItem('xf_deposit_id');
+    if (current) return current;
+    try { return localStorage.getItem('xf_last_checkout'); } catch (_) { return null; }
   }
-  function stopLive() {
-    if (state.tick) clearInterval(state.tick);
-    if (state.poll) clearInterval(state.poll);
-    if (state.es) state.es.close();
+  function stopTimers() {
+    clearInterval(state.tick);
+    clearInterval(state.poll);
     state.tick = null;
     state.poll = null;
-    state.es = null;
+  }
+  function stopLive() {
+    stopTimers();
+    state.pollVersion++;
+    state.checking = false;
   }
   function fmt(iso) {
     if (!iso) return '—';
@@ -134,7 +126,7 @@
   function renderTimer() {
     var dep = state.deposit;
     if (!dep) return 0;
-    var left = Math.max(0, Math.floor((new Date(dep.expiresAt).getTime() - serverNow()) / 1000));
+    var left = Math.max(0, Math.ceil((new Date(dep.expiresAt).getTime() - serverNow()) / 1000));
     $('timer').textContent = String(Math.floor(left / 60)).padStart(2, '0') + ':' + String(left % 60).padStart(2, '0');
     return left;
   }
@@ -207,17 +199,17 @@
   }
   function showResult(dep) {
     stopLive();
-    var rows = [['Username', dep.username], ['Reference', dep.speedReference || '—'], ['Time', fmt(dep.paidAt || dep.updatedAt)]];
+    var rows = [['Username', dep.username], ['Order reference', dep.id], ['Reference', dep.speedReference || '—'], ['Time', fmt(dep.paidAt || dep.updatedAt)]];
+    var screen = dep.status === 'paid' ? 's4' : 's5';
     if (dep.status === 'paid') {
       $('kv4').innerHTML = kv([['Amount', displayBtc(dep.amountBtc)]].concat(rows));
-      show('s4');
-    } else if (dep.status === 'failed') {
-      $('kv5').innerHTML = kv(rows);
-      show('s5');
     } else {
-      $('kv6').innerHTML = kv(rows);
-      show('s6');
+      var expired = dep.status === 'expired' || dep.failureReason === 'expired';
+      $('failure-reason').textContent = expired ? 'The payment session expired.' :
+        (dep.failureReason === 'cancelled' ? 'The payment was cancelled.' : "We couldn't confirm your payment.");
+      $('kv5').innerHTML = kv(rows);
     }
+    if (!$(screen).classList.contains('active')) show(screen);
   }
   function applyDeposit(dep) {
     noteServerTime(dep.serverTime);
@@ -230,39 +222,40 @@
     showResult(dep);
   }
   function refresh() {
-    if (!state.deposit) return Promise.resolve();
-    return api('/api/deposits/' + state.deposit.id).then(applyDeposit).catch(function () {});
-  }
-  function startPoll() {
-    if (state.poll) return;
-    state.poll = setInterval(refresh, 3000);
+    if (!state.deposit || state.checking) return;
+    var id = state.deposit.id;
+    var version = state.pollVersion;
+    state.checking = true;
+    var options = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? { signal: AbortSignal.timeout(8000) } : {};
+    api('/api/payments/' + id + '/status', options).then(function (result) {
+      if (version !== state.pollVersion || result.status === 'pending') return null;
+      return api('/api/deposits/' + id, options);
+    }).catch(function (err) {
+      // Existing deposits may predate the checkout cookie. Resolve them once without polling.
+      if (err.status === 401 && version === state.pollVersion) {
+        clearInterval(state.poll);
+        state.poll = null;
+        return api('/api/deposits/' + id, options);
+      }
+      throw err;
+    }).then(function (dep) {
+      if (dep && version === state.pollVersion) applyDeposit(dep);
+    }).catch(function () {}).finally(function () {
+      if (version === state.pollVersion) state.checking = false;
+    });
   }
   function startLive() {
     stopLive();
+    if (document.hidden) return;
+    state.poll = setInterval(refresh, 4000);
     state.tick = setInterval(function () {
-      if (!state.deposit || state.deposit.status !== 'pending') return;
-      var left = renderTimer();
-      if (left === 0 && !state.expiryFetch) {
-        state.expiryFetch = true;
-        refresh().finally(function () { state.expiryFetch = false; });
+      if (renderTimer() === 0 && !state.checking) {
+        stopTimers();
+        refresh();
       }
     }, 250);
-    if (!window.XF_DEMO_API && typeof EventSource === 'function') {
-      var es = new EventSource(API_BASE + '/api/deposits/' + state.deposit.id + '/stream');
-      state.es = es;
-      es.onmessage = function (event) {
-        var data = JSON.parse(event.data);
-        if (!data || !data.status) return;
-        applyDeposit(data);
-      };
-      es.onerror = function () {
-        if (state.es) state.es.close();
-        state.es = null;
-        startPoll();
-      };
-    } else {
-      startPoll();
-    }
+    refresh();
   }
   function startDeposit(dep) {
     remember(dep.id);
@@ -272,8 +265,7 @@
   function openPayment(dep) {
     $('editbox').hidden = true;
     applyDeposit(dep);
-    show('s3');
-    startLive();
+    if (dep.status === 'pending') startLive();
   }
   function valUser() {
     var value = $('uname').value.trim();
@@ -360,7 +352,9 @@
   $('open-checkout').addEventListener('click', function () {
     if (state.deposit && state.deposit.checkoutUrl) window.location.href = state.deposit.checkoutUrl;
   });
-  $('home').addEventListener('click', function () { forget(); stopLive(); show('s1'); });
+  function backHome() { forget(); stopLive(); state.deposit = null; show('s1'); }
+  $('home').addEventListener('click', backHome);
+  $('failure-back').addEventListener('click', backHome);
   $('restart').addEventListener('click', function () {
     var username = state.deposit ? state.deposit.username : '';
     forget();
@@ -389,15 +383,26 @@
   bindVideo('cash-video');
   bindVideo('speed-video');
   window.addEventListener('hashchange', boot);
+  window.addEventListener('pagehide', stopLive);
+  window.addEventListener('pageshow', function (event) { if (event.persisted) boot(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) stopLive();
+    else if (idFromLocation() && (state.deposit || $('s1').classList.contains('active'))) boot();
+  });
 
   function boot() {
+    stopLive();
+    var version = state.pollVersion;
     var id = idFromLocation();
     if (!id) { show('s1'); return; }
     api('/api/deposits/' + id).then(function (dep) {
+      if (version !== state.pollVersion) return;
       remember(dep.id);
-      if (dep.status === 'pending') openPayment(dep);
-      else showResult(dep);
-    }).catch(function () { forget(); show('s1'); });
+      openPayment(dep);
+    }).catch(function (err) {
+      if (version !== state.pollVersion || err.status !== 404) return;
+      backHome();
+    });
   }
 
   api('/api/config').then(function (cfg) {

@@ -74,7 +74,8 @@
     if (!dep || dep.status !== 'pending') return dep;
     if (Date.parse(dep.expiresAt) <= Date.now()) {
       return mutateDeposit(dep.id, function (d) {
-        d.status = 'expired';
+        d.status = 'failed';
+        d.failureReason = 'expired';
         d.events.push({ id: uuid(), type: 'checkout.expired', createdAt: new Date().toISOString(), payload: {} });
       });
     }
@@ -147,6 +148,12 @@
     }
     if (path === '/api/deposits' && method === 'POST') {
       return present(createDeposit(body.username, body.network));
+    }
+    var paymentStatus = /^\/api\/payments\/([a-f0-9-]{36})\/status$/.exec(path);
+    if (paymentStatus && method === 'GET') {
+      var payment = expireIfDue(findDeposit(paymentStatus[1]));
+      if (!payment) fail(404, 'Deposit not found');
+      return { status: payment.status === 'expired' ? 'failed' : payment.status };
     }
     var match = /^\/api\/deposits\/([a-f0-9-]{36})(?:\/(network|username))?$/.exec(path);
     var simulation = /^\/api\/dev\/deposits\/([a-f0-9-]{36})\/simulate$/.exec(path);

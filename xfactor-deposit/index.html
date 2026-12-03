@@ -208,7 +208,7 @@
 
 <div class="screen" id="s4"><div class="result">
   <div class="big-ic ok">✓</div>
-  <h2>Payment received</h2>
+  <h2>Payment successful</h2>
   <p>Your game credits will be added shortly.</p>
   <div class="kv" id="kv4"></div>
   <button class="btn full" id="home" type="button">Back to home</button>
@@ -218,9 +218,11 @@
 <div class="screen" id="s5"><div class="result">
   <div class="big-ic bad">✕</div>
   <h2>Payment failed</h2>
-  <p>We couldn't confirm your payment. If funds left your wallet, contact support with your username.</p>
+  <p id="failure-reason">We couldn't confirm your payment.</p>
+  <p>If funds left your wallet, contact support with your username.</p>
   <div class="kv" id="kv5"></div>
   <button class="btn full" id="retry" type="button">Try again</button>
+  <button class="btn gray full" id="failure-back" type="button">Back</button>
   <div class="support">Need help? <a class="js-support" href="https://www.facebook.com/share/1EdFXiTkZG/" target="_blank" rel="noopener">Send us a Facebook message.</a></div>
 </div></div>
 
@@ -235,7 +237,7 @@
 
 </div>
 <div class="toast" id="toast"></div>
-<script src="./assets/js/offline-checkout.js?v=2026-12-03-speed-wallet"></script>
-<script src="./assets/js/player.js?v=2026-12-03-speed-wallet"></script>
+<script src="./assets/js/offline-checkout.js?v=2026-12-03-payment-results"></script>
+<script src="./assets/js/player.js?v=2026-12-03-payment-results"></script>
 </body>
 </html>
