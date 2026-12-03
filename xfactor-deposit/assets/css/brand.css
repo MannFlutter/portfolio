@@ -1,0 +1,19 @@
+.xfactor-theme {
+  --xf-ink: #f6f9ff;
+  --xf-muted: #d1e0ff;
+  --xf-blue: #083acb;
+  --xf-navy: #071951;
+  --xf-panel: #0b2267;
+  --xf-line: #4a70bc;
+  --xf-sky: #7ee5ff;
+  --xf-gold: #ffda56;
+  --xf-gold-fill: linear-gradient(180deg, #fff096, #ffd030 52%, #efa70b);
+  --xf-backdrop:
+    radial-gradient(ellipse at -6% -11%, #1bb8ff 1%, #0554e9 22%, transparent 22.4%),
+    radial-gradient(ellipse at 106% 112%, #078cff 0%, #194de9 27%, transparent 27.4%),
+    radial-gradient(ellipse at 98% 10%, #0949c8, transparent 55%),
+    linear-gradient(158deg, #092c8c 0%, #051c6e 46%, #0a3ac3 100%);
+  min-height: 100vh;
+  background: var(--xf-backdrop);
+  color: var(--xf-ink);
+}

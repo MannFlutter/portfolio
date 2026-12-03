@@ -1,22 +1,19 @@
 (function () {
-  var STORE_KEY = 'xf_deposits_v1';
-  var TTL_SECONDS = 600;
+  // Empty when the API is served from the same origin. Set window.XF_API_BASE in config.js to use another host.
+  var API_BASE = window.XF_API_BASE || '';
+  var SPEED_WEB_URL = $('speed-web-wallet').href;
+  var android = /Android/i.test(navigator.userAgent);
+  var appleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // Use Speed's app-link host and path so Android can resolve the HTTPS intent.
+  var SPEED_APP_LINK = 'https://links.speed.app/referral';
+  var speedWalletUrl = android
+    ? SPEED_APP_LINK.replace('https:', 'intent:') +
+      '#Intent;scheme=https;package=com.app.speedwallet;S.browser_fallback_url=' +
+      encodeURIComponent(SPEED_WEB_URL) + ';end;'
+    : (appleMobile ? SPEED_APP_LINK : SPEED_WEB_URL);
   var USERNAME = /^[A-Za-z0-9_]{3,30}$/;
-  var NETWORK_LABELS = {
-    ln: 'Lightning',
-    chain: 'On-Chain',
-    cash: 'CashApp',
-    speed: 'Speed Wallet',
-  };
-  var LINKS = {
-    supportUrl: 'https://www.facebook.com/',
-    termsUrl: 'https://example.com/terms',
-    privacyUrl: 'https://example.com/privacy',
-    speedUrl: 'https://www.speed.app/',
-    cashAppUrl: 'https://cash.app/',
-  };
-
-  var state = { deposit: null, tick: null };
+  var state = { config: null, deposit: null, clockOffset: 0, es: null, tick: null, poll: null, expiryFetch: false };
   var screens = ['s1', 's2', 's3', 's4', 's5', 's6'];
 
   function $(id) { return document.getElementById(id); }
@@ -41,241 +38,242 @@
     screens.forEach(function (screen) { $(screen).classList.toggle('active', screen === id); });
     window.scrollTo(0, 0);
   }
-  function randHex(len) {
-    var out = '';
-    var chars = '0123456789abcdef';
-    for (var i = 0; i < len; i += 1) out += chars[Math.floor(Math.random() * chars.length)];
-    return out;
-  }
-  function uuid() {
-    if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
-    return randHex(8) + '-' + randHex(4) + '-4' + randHex(3) + '-a' + randHex(3) + '-' + randHex(12);
-  }
-  function loadAll() {
-    try {
-      var raw = localStorage.getItem(STORE_KEY);
-      var parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (_e) {
-      return [];
-    }
-  }
-  function saveAll(list) {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(list)); } catch (_e) { /* ignore */ }
-  }
-  function saveDeposit(dep) {
-    var list = loadAll();
-    var idx = list.findIndex(function (item) { return item.id === dep.id; });
-    if (idx >= 0) list[idx] = dep;
-    else list.unshift(dep);
-    saveAll(list);
-    return dep;
-  }
-  function findDeposit(id) {
-    return loadAll().find(function (item) { return item.id === id; }) || null;
-  }
-  function createDeposit(username, network) {
-    var now = new Date();
-    var expires = new Date(now.getTime() + TTL_SECONDS * 1000);
-    var dep = {
-      id: uuid(),
-      username: username,
-      network: network || 'ln',
-      networkLabel: NETWORK_LABELS[network || 'ln'],
-      currency: 'BTC',
-      status: 'pending',
-      amountBtc: null,
-      speedReference: 'spd_' + randHex(10),
-      lightningInvoice: 'lnbc1' + randHex(48),
-      onchainAddress: 'bc1q' + randHex(36),
-      expiresAt: expires.toISOString(),
-      paidAt: null,
-      credited: false,
-      creditedAt: null,
-      createdAt: now.toISOString(),
-      updatedAt: now.toISOString(),
-      events: [
-        { id: uuid(), type: 'checkout.created', createdAt: now.toISOString(), payload: { network: network || 'ln' } },
-      ],
-    };
-    return saveDeposit(dep);
-  }
-  function mutateDeposit(id, fn) {
-    var dep = findDeposit(id);
-    if (!dep) return null;
-    fn(dep);
-    dep.updatedAt = new Date().toISOString();
-    dep.networkLabel = NETWORK_LABELS[dep.network] || dep.network;
-    return saveDeposit(dep);
-  }
-  function expireIfDue(dep) {
-    if (!dep || dep.status !== 'pending') return dep;
-    if (Date.parse(dep.expiresAt) <= Date.now()) {
-      return mutateDeposit(dep.id, function (d) {
-        d.status = 'expired';
-        d.events.push({ id: uuid(), type: 'checkout.expired', createdAt: new Date().toISOString(), payload: {} });
+  function api(path, options) {
+    options = options || {};
+    if (window.XF_DEMO_API) return window.XF_DEMO_API(path, options);
+    return fetch(API_BASE + path, {
+      method: options.method || 'GET',
+      credentials: 'same-origin',
+      headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var data = text ? JSON.parse(text) : null;
+        if (!res.ok) {
+          var message = data && data.message;
+          if (Array.isArray(message)) message = message.join(' ');
+          var err = new Error(message || 'Request failed');
+          err.status = res.status;
+          throw err;
+        }
+        return data;
       });
-    }
-    return dep;
+    });
   }
-
-  /** Generates a deterministic QR-style SVG locally with no backend call. */
-  function makeQrSvg(seed) {
-    var n = 29;
-    var hash = 2166136261;
-    for (var i = 0; i < seed.length; i += 1) {
-      hash ^= seed.charCodeAt(i);
-      hash = Math.imul(hash, 16777619) >>> 0;
-    }
-    function nextBit() {
-      hash = (Math.imul(hash, 1664525) + 1013904223) >>> 0;
-      return (hash >>> 31) & 1;
-    }
-    function inFinder(r, c) {
-      var top = r < 7;
-      var left = c < 7;
-      var right = c >= n - 7;
-      var bottom = r >= n - 7;
-      if ((top && left) || (top && right) || (bottom && left)) {
-        var lr = top ? r : r - (n - 7);
-        var lc = left ? c : c - (n - 7);
-        return (lr === 0 || lr === 6 || lc === 0 || lc === 6 || (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4)) ? 1 : 0;
-      }
-      if ((r === 7 && (left || right || c === 7 || c === n - 8)) ||
-          (c === 7 && (top || bottom || r === n - 8)) ||
-          (r === n - 8 && (left || c === 7)) ||
-          (c === n - 8 && top)) {
-        return 0;
-      }
-      return -1;
-    }
-    var rects = [];
-    for (var r = 0; r < n; r += 1) {
-      for (var c = 0; c < n; c += 1) {
-        var f = inFinder(r, c);
-        var bit = f >= 0 ? f : nextBit();
-        if (bit) rects.push('<rect x="' + (c + 2) + '" y="' + (r + 2) + '" width="1" height="1"/>');
-      }
-    }
-    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (n + 4) + ' ' + (n + 4) +
-      '" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><g fill="#000">' +
-      rects.join('') + '</g></svg>';
+  function noteServerTime(iso) {
+    if (!iso) return;
+    state.clockOffset = new Date(iso).getTime() - Date.now();
   }
-
+  function serverNow() { return Date.now() + (state.clockOffset || 0); }
   function remember(id) {
-    try { sessionStorage.setItem('xf_deposit_id', id); } catch (_e) { /* ignore */ }
-    if (location.hash !== '#d=' + id) history.replaceState(null, '', '#d=' + id);
+    sessionStorage.setItem('xf_deposit_id', id);
+    history.replaceState(null, '', '#d=' + id);
   }
   function forget() {
-    try { sessionStorage.removeItem('xf_deposit_id'); } catch (_e) { /* ignore */ }
+    sessionStorage.removeItem('xf_deposit_id');
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   }
-  function savedId() {
-    var m = /^#d=([0-9a-f-]{36})$/i.exec(location.hash);
-    if (m) return m[1];
-    try { return sessionStorage.getItem('xf_deposit_id'); } catch (_e) { return null; }
+  function idFromLocation() {
+    var match = location.hash.match(/d=([0-9a-fA-F-]{36})/);
+    return match ? match[1] : sessionStorage.getItem('xf_deposit_id');
   }
-  function fmtTime(iso) {
+  function stopLive() {
+    if (state.tick) clearInterval(state.tick);
+    if (state.poll) clearInterval(state.poll);
+    if (state.es) state.es.close();
+    state.tick = null;
+    state.poll = null;
+    state.es = null;
+  }
+  function fmt(iso) {
     if (!iso) return '—';
     return new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   }
-  function fmtAmount(value) {
-    if (!value) return '—';
-    return String(value).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') + ' BTC';
+  function displayBtc(amount) {
+    if (!amount) return '—';
+    return String(amount).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') + ' BTC';
   }
-  function shorten(value) {
-    if (!value) return '';
-    return value.length > 30 ? value.slice(0, 30) + '…' : value;
-  }
-  function copyText(value, label) {
-    if (!value) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(value).then(function () { toast(label); }, function () { fallbackCopy(value, label); });
-      return;
-    }
-    fallbackCopy(value, label);
-  }
-  function fallbackCopy(value, label) {
-    var input = document.createElement('textarea');
-    input.value = value;
-    input.setAttribute('readonly', '');
-    input.style.position = 'fixed';
-    input.style.opacity = '0';
-    document.body.appendChild(input);
-    input.select();
-    try { document.execCommand('copy'); } catch (_e) { /* ignore */ }
-    document.body.removeChild(input);
-    toast(label);
-  }
-  function stopTimer() {
-    if (state.tick) { clearInterval(state.tick); state.tick = null; }
-  }
-  function renderTimer() {
-    if (!state.deposit || state.deposit.status !== 'pending') return;
-    var leftMs = Date.parse(state.deposit.expiresAt) - Date.now();
-    if (leftMs <= 0) {
-      $('timer').textContent = '00:00';
-      applyDeposit(expireIfDue(state.deposit));
-      return;
-    }
-    var sec = Math.ceil(leftMs / 1000);
-    var m = Math.floor(sec / 60);
-    var s = sec % 60;
-    $('timer').textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
-  }
-  function kvRows(rows) {
+  function kv(rows) {
     return rows.map(function (row) {
       return '<div><span>' + esc(row[0]) + '</span><span>' + esc(row[1]) + '</span></div>';
     }).join('');
   }
-  function renderNetwork(dep) {
-    document.querySelectorAll('#networks [data-n]').forEach(function (button) {
-      button.classList.toggle('sel', button.getAttribute('data-n') === dep.network);
+  function applyLinks() {
+    var cfg = state.config || {};
+    document.querySelectorAll('.js-support').forEach(function (link) {
+      if (cfg.supportUrl) link.href = cfg.supportUrl;
     });
-    var isCash = dep.network === 'cash';
-    $('v-qr').hidden = isCash;
-    $('v-cash').hidden = !isCash;
-    $('spvid').hidden = dep.network !== 'speed';
-    if (isCash) return;
-    var address = dep.network === 'chain' ? dep.onchainAddress : dep.lightningInvoice;
-    var qrContent = (dep.network === 'chain' ? 'bitcoin:' : dep.network === 'speed' ? 'speed:' : 'lightning:') + (address || dep.id);
-    $('qrhost').innerHTML = makeQrSvg(qrContent);
-    $('addrlabel').textContent = shorten(address);
+    document.querySelectorAll('.js-speed').forEach(function (link) {
+      if (cfg.speedUrl) link.href = cfg.speedUrl;
+    });
+    $('demo').hidden = !(cfg && cfg.devSimulate);
   }
-  function renderResult(dep) {
-    stopTimer();
-    var ref = dep.speedReference || dep.id;
-    var when = fmtTime(dep.paidAt || dep.updatedAt);
+  function copyText(value) {
+    if (!value) return;
+    var done = function () { toast('Address copied'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(value).then(done).catch(function () { fallbackCopy(value); done(); });
+      return;
+    }
+    fallbackCopy(value);
+    done();
+  }
+  function fallbackCopy(value) {
+    var area = document.createElement('textarea');
+    area.value = value;
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand('copy'); } catch (err) { /* ignore */ }
+    area.remove();
+  }
+  function currentAddress() {
+    var dep = state.deposit;
+    if (!dep) return '';
+    return dep.network === 'chain' ? dep.onchainAddress : dep.lightningInvoice;
+  }
+  function renderTimer() {
+    var dep = state.deposit;
+    if (!dep) return 0;
+    var left = Math.max(0, Math.floor((new Date(dep.expiresAt).getTime() - serverNow()) / 1000));
+    $('timer').textContent = String(Math.floor(left / 60)).padStart(2, '0') + ':' + String(left % 60).padStart(2, '0');
+    return left;
+  }
+  function renderWalletGuide(dep) {
+    var speed = dep.network === 'speed';
+    var name = speed ? 'Speed Wallet' : 'Cash App';
+    var cashAppUrl = (dep.wallets && dep.wallets.cashApp) || (state.config && state.config.cashAppUrl);
+    var open = $('open-guided-wallet');
+    open.href = speed ? speedWalletUrl : (cashAppUrl || 'https://cash.app/');
+    open.target = speed && (android || appleMobile) ? '_self' : '_blank';
+    $('speed-web-wallet').hidden = !speed || (!android && !appleMobile);
+    open.classList.toggle('is-speed', speed);
+    var icon = document.querySelector('#networks [data-n="' + dep.network + '"] img');
+    $('guided-wallet-icon').src = icon.src;
+    document.querySelectorAll('#v-wallet-guide [data-wallet-name]').forEach(function (label) {
+      label.textContent = name;
+    });
+    $('cash-video').hidden = speed;
+    $('cash-steps').hidden = speed;
+    $('speed-video').hidden = !speed;
+    $('speed-steps').hidden = !speed;
+  }
+  function renderPayment() {
+    var dep = state.deposit;
+    var hosted = !!dep.checkoutUrl;
+    var walletAvailable = !!(dep.lightningInvoice || dep.onchainAddress);
+    var availability = {
+      ln: !!dep.lightningInvoice,
+      chain: !!dep.onchainAddress,
+      cash: walletAvailable,
+      speed: walletAvailable
+    };
+    $('pu').textContent = dep.username;
+    document.querySelectorAll('#networks [data-n]').forEach(function (button) {
+      var network = button.getAttribute('data-n');
+      var selected = network === dep.network;
+      button.classList.toggle('sel', selected);
+      button.setAttribute('aria-pressed', String(selected));
+      button.disabled = !availability[network];
+    });
+    var notice = $('network-notice');
+    var unavailable = [];
+    if (!availability.ln) unavailable.push('Lightning');
+    if (!availability.chain) unavailable.push('On-Chain');
+    notice.hidden = hosted || unavailable.length === 0;
+    notice.textContent = unavailable.length ? unavailable.join(', ') + ' unavailable for this session.' : '';
+    $('copy-ln').hidden = !availability.ln;
+    $('copy-chain').hidden = !availability.chain;
+    $('chain-hint').hidden = !availability.ln || !availability.chain;
+    $('v-hosted').hidden = !hosted;
+    document.querySelectorAll('.js-direct').forEach(function (el) { el.hidden = hosted; });
+    var guided = dep.network === 'cash' || dep.network === 'speed';
+    var methodAvailable = !hosted && availability[dep.network];
+    $('v-wallet-guide').hidden = !methodAvailable || !guided;
+    $('v-qr').hidden = !methodAvailable || guided;
+    if (methodAvailable && guided) renderWalletGuide(dep);
+    if (methodAvailable && !guided) {
+      var chain = dep.network === 'chain';
+      var value = currentAddress();
+      var svg = dep.qr ? (chain ? dep.qr.onchain : dep.qr.lightning) : '';
+      if (state.renderedQr !== svg) {
+        $('qrhost').innerHTML = svg || '';
+        state.renderedQr = svg;
+      }
+      $('payment-qr').hidden = !svg;
+      $('addrlabel').textContent = value;
+      $('open-wallet').disabled = !(dep.wallets && (chain ? dep.wallets.onchain : dep.wallets.lightning));
+    }
+    renderTimer();
+  }
+  function showResult(dep) {
+    stopLive();
+    var rows = [['Username', dep.username], ['Reference', dep.speedReference || '—'], ['Time', fmt(dep.paidAt || dep.updatedAt)]];
     if (dep.status === 'paid') {
-      $('kv4').innerHTML = kvRows([['Amount', fmtAmount(dep.amountBtc)], ['Username', dep.username], ['Reference', ref], ['Time', when]]);
+      $('kv4').innerHTML = kv([['Amount', displayBtc(dep.amountBtc)]].concat(rows));
       show('s4');
     } else if (dep.status === 'failed') {
-      $('kv5').innerHTML = kvRows([['Username', dep.username], ['Reference', ref], ['Time', when]]);
+      $('kv5').innerHTML = kv(rows);
       show('s5');
     } else {
-      $('kv6').innerHTML = kvRows([['Username', dep.username], ['Reference', ref], ['Time', when]]);
+      $('kv6').innerHTML = kv(rows);
       show('s6');
     }
   }
   function applyDeposit(dep) {
-    if (!dep) return;
-    dep = expireIfDue(dep);
+    noteServerTime(dep.serverTime);
     state.deposit = dep;
-    if (dep.status !== 'pending') {
-      renderResult(dep);
+    if (dep.status === 'pending') {
+      if (!$('s3').classList.contains('active')) show('s3');
+      renderPayment();
       return;
     }
-    $('pu').textContent = dep.username;
-    $('editbox').hidden = true;
-    renderNetwork(dep);
-    renderTimer();
+    showResult(dep);
+  }
+  function refresh() {
+    if (!state.deposit) return Promise.resolve();
+    return api('/api/deposits/' + state.deposit.id).then(applyDeposit).catch(function () {});
+  }
+  function startPoll() {
+    if (state.poll) return;
+    state.poll = setInterval(refresh, 3000);
+  }
+  function startLive() {
+    stopLive();
+    state.tick = setInterval(function () {
+      if (!state.deposit || state.deposit.status !== 'pending') return;
+      var left = renderTimer();
+      if (left === 0 && !state.expiryFetch) {
+        state.expiryFetch = true;
+        refresh().finally(function () { state.expiryFetch = false; });
+      }
+    }, 250);
+    if (!window.XF_DEMO_API && typeof EventSource === 'function') {
+      var es = new EventSource(API_BASE + '/api/deposits/' + state.deposit.id + '/stream');
+      state.es = es;
+      es.onmessage = function (event) {
+        var data = JSON.parse(event.data);
+        if (!data || !data.status) return;
+        applyDeposit(data);
+      };
+      es.onerror = function () {
+        if (state.es) state.es.close();
+        state.es = null;
+        startPoll();
+      };
+    } else {
+      startPoll();
+    }
+  }
+  function startDeposit(dep) {
+    remember(dep.id);
+    if (dep.checkoutUrl) { window.location.href = dep.checkoutUrl; return; }
+    openPayment(dep);
   }
   function openPayment(dep) {
+    $('editbox').hidden = true;
     applyDeposit(dep);
-    if (!state.deposit || state.deposit.status !== 'pending') return;
     show('s3');
-    stopTimer();
-    state.tick = setInterval(renderTimer, 1000);
+    startLive();
   }
   function valUser() {
     var value = $('uname').value.trim();
@@ -298,44 +296,39 @@
     });
   }
 
-  $('deposit-now').addEventListener('click', function () { show('s2'); $('uname').focus(); });
-
-  var gameTiles = document.querySelectorAll('.game-hit');
-  gameTiles.forEach(function (tile) {
-    tile.addEventListener('click', function (event) {
-      var noHover = window.matchMedia && window.matchMedia('(hover: none)').matches;
-      if (!noHover || tile.classList.contains('open')) return;
-      event.preventDefault();
-      gameTiles.forEach(function (other) { other.classList.remove('open'); });
-      tile.classList.add('open');
+  document.querySelectorAll('[data-start-deposit]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      show('s2');
+      if (window.matchMedia('(min-width: 860px)').matches) $('uname').focus();
     });
   });
-  document.addEventListener('click', function (event) {
-    if (event.target.closest('.game-hit')) return;
-    gameTiles.forEach(function (tile) { tile.classList.remove('open'); });
-  });
-
   $('uname').addEventListener('input', valUser);
   $('sub').addEventListener('click', function () {
     var username = $('uname').value.trim();
     if (usernameError(username)) return;
-    var dep = createDeposit(username, 'ln');
-    remember(dep.id);
-    openPayment(dep);
+    var button = $('sub');
+    button.disabled = true;
+    button.textContent = 'Creating…';
+    api('/api/deposits', { method: 'POST', body: { username: username, network: 'ln' } })
+      .then(startDeposit)
+      .catch(function (err) {
+        // err.status is set only for JSON error responses from the API; anything else means it could not be reached.
+        $('uerr').textContent = err.status ? err.message : 'Could not reach the server. Please try again.';
+      })
+      .finally(function () {
+        button.textContent = 'Submit & Get QR  ›';
+        button.disabled = !!usernameError($('uname').value.trim());
+      });
   });
-
   document.querySelectorAll('#networks [data-n]').forEach(function (button) {
     button.addEventListener('click', function () {
       var network = button.getAttribute('data-n');
-      if (!state.deposit || state.deposit.network === network || state.deposit.status !== 'pending') return;
-      var updated = mutateDeposit(state.deposit.id, function (d) {
-        d.network = network;
-        d.events.push({ id: uuid(), type: 'checkout.network_changed', createdAt: new Date().toISOString(), payload: { network: network } });
-      });
-      applyDeposit(updated);
+      if (!state.deposit || state.deposit.network === network) return;
+      api('/api/deposits/' + state.deposit.id + '/network', { method: 'PATCH', body: { network: network } })
+        .then(applyDeposit)
+        .catch(function (err) { toast(err.message); });
     });
   });
-
   $('edit-user').addEventListener('click', function () {
     $('editbox').hidden = false;
     $('newu').value = state.deposit ? state.deposit.username : '';
@@ -345,81 +338,71 @@
     var username = $('newu').value.trim();
     var error = usernameError(username);
     if (error) { toast(error); return; }
-    if (!state.deposit || state.deposit.status !== 'pending') return;
-    var updated = mutateDeposit(state.deposit.id, function (d) {
-      d.username = username;
-      d.events.push({ id: uuid(), type: 'checkout.username_changed', createdAt: new Date().toISOString(), payload: { username: username } });
-    });
-    applyDeposit(updated);
-    toast('Username updated');
+    api('/api/deposits/' + state.deposit.id + '/username', { method: 'PATCH', body: { username: username } })
+      .then(function (dep) {
+        applyDeposit(dep);
+        $('editbox').hidden = true;
+        $('uname').value = dep.username;
+        toast('Username updated');
+      })
+      .catch(function (err) { toast(err.message); });
   });
-
-  function currentAddress() {
-    if (!state.deposit) return '';
-    return state.deposit.network === 'chain' ? state.deposit.onchainAddress : state.deposit.lightningInvoice;
-  }
-  $('addrtxt').addEventListener('click', function () { copyText(currentAddress(), 'Address copied'); });
-  $('copy-address').addEventListener('click', function () { copyText(currentAddress(), 'Address copied'); });
-  $('copy-ln').addEventListener('click', function () { copyText(state.deposit && state.deposit.lightningInvoice, 'Lightning copied'); });
-  $('copy-chain').addEventListener('click', function () { copyText(state.deposit && state.deposit.onchainAddress, 'On-Chain copied'); });
+  $('copy-address').addEventListener('click', function () { copyText(currentAddress()); });
+  $('addrtxt').addEventListener('click', function () { copyText(currentAddress()); });
+  $('copy-ln').addEventListener('click', function () { copyText(state.deposit.lightningInvoice); });
+  $('copy-chain').addEventListener('click', function () { copyText(state.deposit.onchainAddress); });
   $('open-wallet').addEventListener('click', function () {
-    if (!state.deposit) return;
-    var uri = state.deposit.network === 'chain'
-      ? 'bitcoin:' + state.deposit.onchainAddress
-      : 'lightning:' + state.deposit.lightningInvoice;
-    location.href = uri;
+    var wallets = state.deposit && state.deposit.wallets;
+    if (!wallets) return;
+    var url = state.deposit.network === 'chain' ? wallets.onchain : wallets.lightning;
+    if (url) window.location.href = url;
   });
-  $('open-cash').addEventListener('click', function () {
-    window.open(LINKS.cashAppUrl, '_blank', 'noopener');
+  $('open-checkout').addEventListener('click', function () {
+    if (state.deposit && state.deposit.checkoutUrl) window.location.href = state.deposit.checkoutUrl;
   });
-
-  $('home').addEventListener('click', function () { forget(); stopTimer(); show('s1'); });
+  $('home').addEventListener('click', function () { forget(); stopLive(); show('s1'); });
   $('restart').addEventListener('click', function () {
+    var username = state.deposit ? state.deposit.username : '';
     forget();
-    stopTimer();
-    $('uname').value = '';
+    stopLive();
+    $('uname').value = username;
     valUser();
     show('s2');
-    $('uname').focus();
   });
   $('retry').addEventListener('click', function () {
-    var username = state.deposit ? state.deposit.username : '';
-    if (!username) { show('s2'); return; }
-    var dep = createDeposit(username, 'ln');
-    remember(dep.id);
-    openPayment(dep);
+    var username = state.deposit.username;
+    var button = $('retry');
+    button.disabled = true;
+    api('/api/deposits', { method: 'POST', body: { username: username, network: 'ln' } })
+      .then(startDeposit)
+      .catch(function (err) { toast(err.message); })
+      .finally(function () { button.disabled = false; });
   });
-
-  function simulate(result) {
-    if (!state.deposit || state.deposit.status !== 'pending') return;
-    var now = new Date().toISOString();
-    var updated = mutateDeposit(state.deposit.id, function (d) {
-      d.status = result;
-      if (result === 'paid') {
-        d.amountBtc = '0.00100000';
-        d.paidAt = now;
-        d.events.push({ id: uuid(), type: 'payment.confirmed', createdAt: now, payload: { amountBtc: '0.00100000' } });
-      } else {
-        d.events.push({ id: uuid(), type: 'payment.failed', createdAt: now, payload: {} });
-      }
-    });
-    applyDeposit(updated);
-  }
   $('sim-paid').addEventListener('click', function () { simulate('paid'); });
   $('sim-failed').addEventListener('click', function () { simulate('failed'); });
-  $('demo').hidden = false;
-
+  function simulate(result) {
+    if (!state.deposit) return;
+    api('/api/dev/deposits/' + state.deposit.id + '/simulate', { method: 'POST', body: { result: result } })
+      .then(applyDeposit)
+      .catch(function (err) { toast(err.message); });
+  }
   bindVideo('cash-video');
   bindVideo('speed-video');
+  window.addEventListener('hashchange', boot);
 
-  document.querySelectorAll('.js-support').forEach(function (el) { el.href = LINKS.supportUrl; });
-  document.querySelectorAll('.js-speed').forEach(function (el) { el.href = LINKS.speedUrl; });
-  document.querySelectorAll('.js-terms').forEach(function (el) { el.href = LINKS.termsUrl; });
-  document.querySelectorAll('.js-privacy').forEach(function (el) { el.href = LINKS.privacyUrl; });
+  function boot() {
+    var id = idFromLocation();
+    if (!id) { show('s1'); return; }
+    api('/api/deposits/' + id).then(function (dep) {
+      remember(dep.id);
+      if (dep.status === 'pending') openPayment(dep);
+      else showResult(dep);
+    }).catch(function () { forget(); show('s1'); });
+  }
 
-  var id = savedId();
-  if (!id) { show('s1'); return; }
-  var existing = findDeposit(id);
-  if (existing) openPayment(existing);
-  else { forget(); show('s1'); }
+  api('/api/config').then(function (cfg) {
+    state.config = cfg;
+    noteServerTime(cfg.serverTime);
+    applyLinks();
+  }).catch(function () { applyLinks(); }).finally(boot);
 })();
